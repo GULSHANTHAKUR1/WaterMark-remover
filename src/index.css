@@ -8,11 +8,31 @@
   color-scheme: light;
 }
 
-body {
+html, body {
   font-family: var(--font-sans);
   background-color: #f8fafc;
   color: #1e293b;
   overflow-x: hidden;
+  height: 100%;
+  width: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Prevent accidental pull-to-refresh on mobile canvas */
+.touch-none-all {
+  touch-action: none !important;
+  overscroll-behavior: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+/* Mobile input sizing fix: 16px prevents iOS zoom on focus */
+@media (max-width: 640px) {
+  input[type="text"],
+  input[type="email"],
+  input[type="password"] {
+    font-size: 16px !important;
+  }
 }
 
 h1, h2, h3, h4, .font-display {
@@ -60,6 +80,15 @@ h1, h2, h3, h4, .font-display {
   box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.12), 0 0 0 1px rgba(0, 0, 0, 0.04);
 }
 
+/* Floating Responsive Bottom Dock Glass */
+.floating-glass-dock {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(226, 232, 240, 0.85);
+  box-shadow: 0 12px 36px -4px rgba(15, 23, 42, 0.15), 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
 /* Canvas Light Grid */
 .canvas-grid-light {
   background-color: #f1f5f9;
@@ -70,25 +99,33 @@ h1, h2, h3, h4, .font-display {
   background-size: 20px 20px, 20px 20px, 20px 20px;
 }
 
-/* Split Slider Handle Light */
+/* Split Slider Handle Light with Mobile Touch Padding */
 .slider-handle-light {
   position: absolute;
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15), 0 0 0 3px #10b981;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18), 0 0 0 3px #10b981;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: ew-resize;
+  touch-action: none;
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
-.slider-handle-light:hover {
-  transform: translate(-50%, -50%) scale(1.1);
-  box-shadow: 0 6px 20px rgba(16, 185, 129, 0.3), 0 0 0 4px #059669;
+.slider-handle-light:hover,
+.slider-handle-light:active {
+  transform: translate(-50%, -50%) scale(1.12);
+  box-shadow: 0 6px 22px rgba(16, 185, 129, 0.35), 0 0 0 4px #059669;
 }
+
+/* Safe area bottom padding for iPhone notch / home indicator */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 16px);
+}
+

@@ -54,49 +54,49 @@ export default function UserDashboard() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-150">
       <div 
-        className="relative w-full max-w-3xl rounded-3xl bg-white p-6 sm:p-8 border border-slate-200 shadow-2xl animate-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col"
+        className="relative w-full max-w-3xl rounded-3xl bg-white p-4 sm:p-6 lg:p-8 border border-slate-200 shadow-2xl animate-in zoom-in-95 duration-150 max-h-[92dvh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
         <button
           onClick={() => setIsDashboardOpen(false)}
-          className="absolute top-5 right-5 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+          className="absolute top-4 right-4 sm:top-5 sm:right-5 w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors z-10"
         >
           <X className="w-4 h-4" />
         </button>
 
         {/* Dashboard Header & User Card */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 border-b border-slate-100 gap-4">
-          <div className="flex items-center gap-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 sm:pb-5 border-b border-slate-100 gap-3 sm:gap-4 flex-shrink-0">
+          <div className="flex items-center gap-3">
             {user?.photoURL ? (
-              <img src={user.photoURL} alt="User Avatar" className="w-13 h-13 rounded-2xl border border-slate-200 object-cover shadow-sm" />
+              <img src={user.photoURL} alt="User Avatar" className="w-11 h-11 sm:w-13 sm:h-13 rounded-2xl border border-slate-200 object-cover shadow-xs flex-shrink-0" />
             ) : (
-              <div className="w-13 h-13 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-lg font-bold text-white uppercase shadow-sm">
+              <div className="w-11 h-11 sm:w-13 sm:h-13 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 flex items-center justify-center text-base sm:text-lg font-bold text-white uppercase shadow-xs flex-shrink-0">
                 {user?.name ? user.name[0] : 'U'}
               </div>
             )}
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-lg font-bold text-slate-900">{user?.name || 'Registered Member'}</h3>
-                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full flex items-center gap-1 border border-emerald-200">
-                  <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Free Unlimited Tier
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">{user?.name || 'Registered Member'}</h3>
+                <span className="text-[9px] sm:text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full flex items-center gap-1 border border-emerald-200">
+                  <CheckCircle2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-emerald-600" /> Free Tier
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">{user?.email}</p>
+              <p className="text-xs text-slate-500 mt-0.5 truncate">{user?.email}</p>
             </div>
           </div>
 
           {/* Firebase Backend Sync Badge */}
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
-            <Cloud className="w-4 h-4 text-emerald-600 animate-pulse" />
-            <span>Firebase Cloud Sync Active</span>
+          <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] sm:text-xs font-semibold text-emerald-800 self-start sm:self-auto">
+            <Cloud className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 animate-pulse flex-shrink-0" />
+            <span>Cloud Sync Active</span>
           </div>
         </div>
 
         {/* Quick Stats Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-4 border-b border-slate-100">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 py-3 sm:py-4 border-b border-slate-100 flex-shrink-0">
           <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
             <p className="text-[10px] uppercase font-bold text-slate-500">Processed Files</p>
             <p className="text-base font-extrabold text-slate-900 mt-0.5">{history.length}</p>

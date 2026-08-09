@@ -31,18 +31,27 @@ export default function CanvasEditor() {
   const [rectCurrent, setRectCurrent] = useState(null);
   const [drawPoints, setDrawPoints] = useState([]);
   const [isHoveringCanvas, setIsHoveringCanvas] = useState(false);
+
+  // Multi-touch tracking for pinch-zoom and 2-finger pan
+  const activePointersRef = useRef(new Map());
+  const pinchStartDistanceRef = useRef(0);
+  const pinchStartZoomRef = useRef(1.0);
+  const pinchStartMidpointRef = useRef({ x: 0, y: 0 });
+  const pinchStartPanRef = useRef({ x: 0, y: 0 });
+  const isPinchingRef = useRef(false);
   const lastPointRef = useRef(null);
 
   const currentPage = pages[currentPageIndex];
 
-  // Auto-fit zoom so the full image/slide is 100% visible
+  // Auto-fit zoom so the full image/slide is 100% visible on any screen
   const fitToScreen = useCallback(() => {
     if (!containerRef.current || !currentPage) return;
     const container = containerRef.current.getBoundingClientRect();
-    const paddingX = 64;
-    const paddingY = 64;
-    const availableW = Math.max(200, container.width - paddingX);
-    const availableH = Math.max(200, container.height - paddingY);
+    const isMobile = window.innerWidth < 640;
+    const paddingX = isMobile ? 24 : 56;
+    const paddingY = isMobile ? 80 : 56; // Allow room for bottom toolbar on mobile
+    const availableW = Math.max(160, container.width - paddingX);
+    const availableH = Math.max(160, container.height - paddingY);
 
     if (currentPage.width > 0 && currentPage.height > 0) {
       const scaleW = availableW / currentPage.width;
@@ -57,7 +66,8 @@ export default function CanvasEditor() {
   const fitToWidth = useCallback(() => {
     if (!containerRef.current || !currentPage) return;
     const container = containerRef.current.getBoundingClientRect();
-    const availableW = Math.max(200, container.width - 64);
+    const isMobile = window.innerWidth < 640;
+    const availableW = Math.max(160, container.width - (isMobile ? 24 : 48));
     if (currentPage.width > 0) {
       const scaleW = availableW / currentPage.width;
       setZoom(Math.max(0.1, Number(scaleW.toFixed(3))));
@@ -65,12 +75,21 @@ export default function CanvasEditor() {
     }
   }, [currentPage, setZoom, setPan]);
 
-  // Auto-fit whenever page changes
+  // Auto-fit whenever page changes or window resizes
   useEffect(() => {
     const timer = setTimeout(() => {
       fitToScreen();
     }, 40);
-    return () => clearTimeout(timer);
+
+    const handleResize = () => {
+      fitToScreen();
+    };
+    window.addEventListener('resize', handleResize);
+
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('resize', handleResize);
+    };
   }, [currentPageIndex, pages.length, fitToScreen]);
 
   // Render current canvas and mask canvas whenever page or viewMode changes
@@ -100,15 +119,15 @@ export default function CanvasEditor() {
     return () => clearTimeout(timer);
   }, [currentPage, currentPageIndex, viewMode, currentPage?.currentDataUrl]);
 
-  // Convert client mouse coordinates to canvas pixel space
-  const getCanvasCoords = useCallback((e) => {
+  // Convert client mouse/touch coordinates to canvas pixel space
+  const getCanvasCoords = useCallback((clientX, clientY) => {
     if (!imageCanvasRef.current || !currentPage) return { x: 0, y: 0 };
     const rect = imageCanvasRef.current.getBoundingClientRect();
     const scaleX = currentPage.width / rect.width;
     const scaleY = currentPage.height / rect.height;
     return {
-      x: Math.max(0, Math.min(currentPage.width, Math.round((e.clientX - rect.left) * scaleX))),
-      y: Math.max(0, Math.min(currentPage.height, Math.round((e.clientY - rect.top) * scaleY))),
+      x: Math.max(0, Math.min(currentPage.width, Math.round((clientX - rect.left) * scaleX))),
+      y: Math.max(0, Math.min(currentPage.height, Math.round((clientY - rect.top) * scaleY))),
     };
   }, [currentPage]);
 
@@ -163,9 +182,42 @@ export default function CanvasEditor() {
     });
   }, [brushSize, currentPage]);
 
-  // Pointer down with pointer capture
+  // Multi-touch Helper: calculate distance between two touch points
+  const getDistance = (p1, p2) => {
+    return Math.hypot(p1.clientX - p2.clientX, p1.clientY - p2.clientY);
+  };
+
+  // Multi-touch Helper: calculate midpoint between two touch points
+  const getMidpoint = (p1, p2) => {
+    return {
+      x: (p1.clientX + p2.clientX) / 2,
+      y: (p1.clientY + p2.clientY) / 2,
+    };
+  };
+
+  // Pointer down with multi-touch recognition
   const handlePointerDown = (e) => {
     if (!currentPage || isProcessing) return;
+
+    activePointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+
+    // Handle 2-finger multi-touch pinch / pan
+    if (activePointersRef.current.size === 2) {
+      isPinchingRef.current = true;
+      setIsDrawing(false);
+      setRectStart(null);
+      setRectCurrent(null);
+      setDrawPoints([]);
+
+      const pts = Array.from(activePointersRef.current.values());
+      pinchStartDistanceRef.current = getDistance(pts[0], pts[1]);
+      pinchStartZoomRef.current = zoom;
+      pinchStartMidpointRef.current = getMidpoint(pts[0], pts[1]);
+      pinchStartPanRef.current = { ...pan };
+      return;
+    }
+
+    if (activePointersRef.current.size > 2) return;
 
     if (e.target && e.target.setPointerCapture) {
       try {
@@ -179,7 +231,7 @@ export default function CanvasEditor() {
       return;
     }
 
-    const coords = getCanvasCoords(e);
+    const coords = getCanvasCoords(e.clientX, e.clientY);
 
     if (activeTool === 'brush' || activeTool === 'eraser') {
       setIsDrawing(true);
@@ -195,10 +247,36 @@ export default function CanvasEditor() {
     }
   };
 
-  // Pointer move
+  // Pointer move with pinch-to-zoom and two-finger panning
   const handlePointerMove = (e) => {
     if (!currentPage) return;
-    const coords = getCanvasCoords(e);
+
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+    }
+
+    // Process 2-finger pinch zoom & pan
+    if (activePointersRef.current.size === 2 && isPinchingRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const currentDist = getDistance(pts[0], pts[1]);
+      const currentMid = getMidpoint(pts[0], pts[1]);
+
+      if (pinchStartDistanceRef.current > 0) {
+        const factor = currentDist / pinchStartDistanceRef.current;
+        const newZoom = Math.max(0.1, Math.min(3.5, Number((pinchStartZoomRef.current * factor).toFixed(3))));
+        setZoom(newZoom);
+
+        const deltaX = currentMid.x - pinchStartMidpointRef.current.x;
+        const deltaY = currentMid.y - pinchStartMidpointRef.current.y;
+        setPan({
+          x: pinchStartPanRef.current.x + deltaX,
+          y: pinchStartPanRef.current.y + deltaY,
+        });
+      }
+      return;
+    }
+
+    const coords = getCanvasCoords(e.clientX, e.clientY);
     setMousePos({ x: e.clientX, y: e.clientY });
 
     if (isPanning) {
@@ -206,7 +284,7 @@ export default function CanvasEditor() {
       return;
     }
 
-    if (!isDrawing) return;
+    if (!isDrawing || isPinchingRef.current) return;
 
     if (activeTool === 'brush' || activeTool === 'eraser') {
       if (lastPointRef.current) {
@@ -222,6 +300,12 @@ export default function CanvasEditor() {
 
   // Pointer up
   const handlePointerUp = (e) => {
+    activePointersRef.current.delete(e.pointerId);
+
+    if (activePointersRef.current.size < 2) {
+      isPinchingRef.current = false;
+    }
+
     if (e.target && e.target.releasePointerCapture) {
       try {
         e.target.releasePointerCapture(e.pointerId);
@@ -232,7 +316,7 @@ export default function CanvasEditor() {
       setIsPanning(false);
     }
 
-    if (isDrawing && activeTool === 'rect' && rectStart && rectCurrent && currentPage) {
+    if (isDrawing && activeTool === 'rect' && rectStart && rectCurrent && currentPage && !isPinchingRef.current) {
       const x = Math.min(rectStart.x, rectCurrent.x);
       const y = Math.min(rectStart.y, rectCurrent.y);
       const w = Math.abs(rectCurrent.x - rectStart.x);
@@ -255,7 +339,7 @@ export default function CanvasEditor() {
     }
 
     // Draw / Lasso tool fills the drawn enclosed outline
-    if (isDrawing && activeTool === 'draw' && drawPoints.length > 2 && currentPage) {
+    if (isDrawing && activeTool === 'draw' && drawPoints.length > 2 && currentPage && !isPinchingRef.current) {
       const mCtx = maskCanvasRef.current.getContext('2d');
       const targetCtx = currentPage.maskCanvas.getContext('2d');
 
@@ -285,11 +369,11 @@ export default function CanvasEditor() {
     lastPointRef.current = null;
   };
 
-  // Split slider drag
+  // Split slider drag with touch support
   const handleSplitDrag = (e) => {
     if (!splitContainerRef.current) return;
     const rect = splitContainerRef.current.getBoundingClientRect();
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientX = e.touches && e.touches.length > 0 ? e.touches[0].clientX : e.clientX;
     const pct = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
     setSplitPos(pct);
   };
@@ -299,10 +383,11 @@ export default function CanvasEditor() {
   return (
     <div
       ref={containerRef}
-      className="relative flex-1 h-full w-full overflow-hidden canvas-grid-light flex items-center justify-center select-none p-4 cursor-crosshair"
+      className="relative flex-1 h-full w-full overflow-hidden canvas-grid-light flex items-center justify-center select-none p-2 sm:p-4 cursor-crosshair touch-none-all"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onPointerEnter={() => setIsHoveringCanvas(true)}
       onPointerLeave={() => {
         setIsHoveringCanvas(false);
@@ -316,46 +401,46 @@ export default function CanvasEditor() {
         }
       }}
     >
-      {/* Zoom / Full Page View Controls */}
-      <div className="absolute top-4 left-4 z-30 flex items-center gap-1.5 p-1 rounded-xl bg-white shadow-md border border-slate-200 cursor-default">
+      {/* Zoom / Full Page View Controls (Placed neatly at Top-Right so it never overlaps Toolbar) */}
+      <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 flex items-center gap-1 p-1 rounded-xl floating-glass-dock shadow-md border border-slate-200 cursor-default">
         <button
-          onClick={() => setZoom((z) => Math.max(0.1, z - 0.1))}
+          onClick={() => setZoom((z) => Math.max(0.1, Number((z - 0.1).toFixed(2))))}
           className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
           title="Zoom Out"
         >
           <ZoomOut className="w-3.5 h-3.5" />
         </button>
 
-        <span className="text-[11px] font-mono font-bold text-slate-700 px-1 min-w-[38px] text-center">
+        <span className="text-[10px] sm:text-[11px] font-mono font-bold text-slate-700 px-1 min-w-[32px] sm:min-w-[38px] text-center">
           {Math.round(zoom * 100)}%
         </span>
 
         <button
-          onClick={() => setZoom((z) => Math.min(3.0, z + 0.1))}
+          onClick={() => setZoom((z) => Math.min(3.0, Number((z + 0.1).toFixed(2))))}
           className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors"
           title="Zoom In"
         >
           <ZoomIn className="w-3.5 h-3.5" />
         </button>
 
-        {/* 100% Fit Full Page */}
+        {/* Fit Full Page */}
         <button
           onClick={fitToScreen}
-          className="px-2.5 h-7 rounded-lg flex items-center gap-1 text-[11px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-colors ml-0.5"
+          className="px-2 sm:px-2.5 h-7 rounded-lg flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-colors ml-0.5"
           title="Fit full page to screen"
         >
           <Maximize2 className="w-3 h-3 text-emerald-600" />
-          <span>Fit Full Page</span>
+          <span className="hidden sm:inline">Fit Page</span>
         </button>
 
         {/* Fit Width */}
         <button
           onClick={fitToWidth}
-          className="px-2 h-7 rounded-lg flex items-center gap-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 transition-colors"
+          className="px-2 h-7 rounded-lg flex items-center gap-1 text-[10px] sm:text-[11px] font-bold text-slate-700 hover:bg-slate-100 transition-colors"
           title="Fit full width"
         >
           <StretchHorizontal className="w-3 h-3 text-slate-500" />
-          <span>Width</span>
+          <span className="hidden sm:inline">Width</span>
         </button>
       </div>
 
@@ -367,9 +452,9 @@ export default function CanvasEditor() {
             transformOrigin: 'center center',
             width: currentPage.width,
             height: currentPage.height,
-            transition: isPanning ? 'none' : 'transform 0.05s ease-out',
+            transition: isPanning || isPinchingRef.current ? 'none' : 'transform 0.05s ease-out',
           }}
-          className="relative shadow-2xl rounded-lg overflow-hidden border border-slate-300 bg-white flex-shrink-0 cursor-crosshair"
+          className="relative shadow-2xl rounded-lg overflow-hidden border border-slate-300 bg-white flex-shrink-0 cursor-crosshair touch-none"
         >
           {/* Base Image Canvas */}
           <canvas 
@@ -424,15 +509,16 @@ export default function CanvasEditor() {
             width: currentPage.width,
             height: currentPage.height,
           }}
-          className="relative shadow-2xl rounded-lg overflow-hidden border border-slate-300 bg-white cursor-ew-resize select-none flex-shrink-0"
+          className="relative shadow-2xl rounded-lg overflow-hidden border border-slate-300 bg-white cursor-ew-resize select-none flex-shrink-0 touch-none"
           onMouseMove={(e) => e.buttons === 1 && handleSplitDrag(e)}
           onTouchMove={handleSplitDrag}
+          onTouchStart={handleSplitDrag}
         >
           {/* Right: Clean Inpainted Image */}
           <img
             src={currentPage.currentDataUrl}
             alt="Watermark Removed"
-            className="block max-w-none pointer-events-none"
+            className="block max-w-none pointer-events-none select-none"
             style={{ width: currentPage.width, height: currentPage.height }}
           />
 
@@ -444,23 +530,23 @@ export default function CanvasEditor() {
             <img
               src={currentPage.originalDataUrl}
               alt="Original Watermark"
-              className="block max-w-none pointer-events-none"
+              className="block max-w-none pointer-events-none select-none"
               style={{ width: currentPage.width, height: currentPage.height }}
             />
-            <div className="absolute top-4 left-4 px-2.5 py-1 rounded-md bg-white/90 shadow text-[11px] font-bold text-rose-600 border border-rose-200">
-              Original (With Watermark)
+            <div className="absolute top-3 left-3 sm:top-4 sm:left-4 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md bg-white/90 shadow text-[10px] sm:text-[11px] font-bold text-rose-600 border border-rose-200">
+              Original
             </div>
           </div>
 
-          <div className="absolute top-4 right-4 px-2.5 py-1 rounded-md bg-white/90 shadow text-[11px] font-bold text-emerald-700 border border-emerald-200 flex items-center gap-1.5 pointer-events-none">
-            <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Watermark Removed</span>
+          <div className="absolute top-3 right-3 sm:top-4 sm:right-4 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md bg-white/90 shadow text-[10px] sm:text-[11px] font-bold text-emerald-700 border border-emerald-200 flex items-center gap-1 pointer-events-none">
+            <Sparkles className="w-3 h-3 text-emerald-600" />
+            <span className="text-[10px] sm:text-[11px]">Clean</span>
           </div>
 
           {/* Draggable Divider */}
           <div
             style={{ left: `${splitPos}%` }}
-            className="absolute top-0 bottom-0 w-0.5 bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.8)] cursor-ew-resize"
+            className="absolute top-0 bottom-0 w-1 bg-emerald-500 shadow-[0_0_12px_rgba(16,185,129,0.9)] cursor-ew-resize"
           >
             <div className="slider-handle-light">
               <div className="flex items-center gap-0.5">
